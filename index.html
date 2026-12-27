@@ -1089,6 +1089,32 @@ function renderList(elId, items) {
   el.querySelectorAll('.row').forEach((row, i) => { row.onclick = () => { if (isLocked(items[i])) return; openVideo(items[i]); }; });
 }
 
+// ====== Запись «открыла видео» (27.12.2026), только веб ======
+// Раздел и номер занятия уходят в video-open. В Телеграме выходим первой же строкой. Видео от записи не зависит:
+// вызов стоит последним в openVideo, ответа никто не ждёт, любая ошибка гасится. Срок токена здесь не смотрим:
+// тренировка длиннее его 15 минут, сервер для записи принимает и недавно истёкший.
+function irenaLogVideoOpen(item) {
+  try {
+    if (irenaGetInitData()) return;
+    const token = localStorage.getItem(IRENA_TOKEN_KEY);
+    const tech = TECHNIQUES.indexOf(item);
+    const n = (tech >= 0 ? tech : WORKOUTS.indexOf(item)) + 1;
+    if (!token || n < 1) return;
+    const eid = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12) + "0";   // ключ открытия: повтор не даёт дубля
+    const body = JSON.stringify({ token, app: "glutes", item: (tech >= 0 ? "t" : "w") + String(n).padStart(2, "0"), eid });
+    const urls = [SUPABASE_URL + "/functions/v1/video-open", IRSB_FN + "video-open"];
+    if (netDirectBad) urls.reverse();
+    const send = (i) => {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), NET_CAP_MS);
+      fetch(urls[i], { method: "POST", keepalive: true, headers: { "Content-Type": "text/plain" }, body, signal: ctrl.signal })
+        .then((r) => { clearTimeout(t); if (!r.ok) throw 0; })
+        .catch(() => { clearTimeout(t); if (i === 0) send(1); });
+    };
+    send(0);
+  } catch {}
+}
+
 function openVideo(item) {
   document.getElementById('videoFrame').src = 'https://kinescope.io/embed/' + item.id;
   document.getElementById('playerTitle').textContent = item.title;
@@ -1112,6 +1138,7 @@ function openVideo(item) {
   window.scrollTo(0, 0);
   const tgBack = window.Telegram?.WebApp?.BackButton;
   if (tgBack) { tgBack.onClick(closeVideo); tgBack.show(); }
+  irenaLogVideoOpen(item);
 }
 
 function closeVideo() {
